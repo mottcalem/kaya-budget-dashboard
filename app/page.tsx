@@ -7,30 +7,6 @@ type Channel = "Google Ads" | "Meta Ads" | "Yandex Ads" | "Expedia";
 type SpendRow = { channel: Channel; hotel: string; spend: number; currency: "TRY" | "USD"; clicks?: number; impressions?: number; source: string };
 type BudgetRow = { hotel: string; budget: number };
 
-const INITIAL_BUDGETS: BudgetRow[] = [
-  ["KP Belek", 1750000], ["Kaya Belek", 600000], ["Kaya Side", 475000],
-  ["Kaya İzmir", 250000], ["Kaya Artemis", 800000], ["KP Girne", 1150000],
-  ["Kaya İstanbul", 250000], ["Palazzo Mansions", 100000], ["Golf Club", 150000],
-  ["Kaya GNH", 450000],
-].map(([hotel, budget]) => ({ hotel: String(hotel), budget: Number(budget) }));
-
-const DEMO_ROWS: SpendRow[] = [
-  { channel: "Meta Ads", hotel: "KP Belek", spend: 42619, currency: "TRY", source: "Meta örnek" },
-  { channel: "Meta Ads", hotel: "Kaya Belek", spend: 16814, currency: "TRY", source: "Meta örnek" },
-  { channel: "Meta Ads", hotel: "Kaya Side", spend: 11161, currency: "TRY", source: "Meta örnek" },
-  { channel: "Meta Ads", hotel: "KP Girne", spend: 5648, currency: "TRY", source: "Meta örnek" },
-  { channel: "Meta Ads", hotel: "Golf Club", spend: 16032, currency: "TRY", source: "Meta örnek" },
-  { channel: "Meta Ads", hotel: "Kaya GNH", spend: 19043, currency: "TRY", source: "Meta örnek" },
-  { channel: "Yandex Ads", hotel: "KP Belek", spend: 127798, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "Kaya Belek", spend: 47617, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "Kaya Side", spend: 44593, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "KP Girne", spend: 24676, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "Kaya İstanbul", spend: 9050, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "Kaya İzmir", spend: 10123, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "Palazzo Mansions", spend: 25624, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Expedia", hotel: "KP Belek", spend: 136.69, currency: "USD", source: "Expedia örnek" },
-  { channel: "Expedia", hotel: "Kaya Side", spend: 345.17, currency: "USD", source: "Expedia örnek" },
-];
 
 const fmtTRY = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
 const fmtUSD = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -105,12 +81,12 @@ function parseWorkbook(fileName: string, wb: XLSX.WorkBook): { rows: SpendRow[];
 }
 
 export default function Home() {
-  const [rows, setRows] = useState<SpendRow[]>(DEMO_ROWS);
-  const [budgets, setBudgets] = useState(INITIAL_BUDGETS);
-  const [expediaBudgets, setExpediaBudgets] = useState<BudgetRow[]>([{ hotel: "KP Belek", budget: 1500 }, { hotel: "Kaya Side", budget: 750 }]);
+  const [rows, setRows] = useState<SpendRow[]>([]);
+  const [budgets, setBudgets] = useState<BudgetRow[]>([]);
+  const [expediaBudgets, setExpediaBudgets] = useState<BudgetRow[]>([]);
   const [day, setDay] = useState(8);
   const [daysInMonth, setDaysInMonth] = useState(31);
-  const [warnings, setWarnings] = useState<string[]>(["Bu cihazda henüz kaydedilmiş rapor özeti bulunmuyor. Güncel raporları yükleyin."]);
+  const [warnings, setWarnings] = useState<string[]>(["Henüz rapor yüklenmedi. Excel raporlarınızı yükleyerek özet oluşturun."]);
   const [files, setFiles] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -120,7 +96,7 @@ export default function Home() {
       const saved = window.localStorage.getItem("kaya-media-dashboard-v1");
       if (saved) {
         const state = JSON.parse(saved);
-        if (Array.isArray(state.rows)) setRows(state.rows);
+        if (Array.isArray(state.rows)) setRows(state.rows.filter((r: SpendRow) => !String(r.source).includes("örnek")));
         if (Array.isArray(state.budgets)) setBudgets(state.budgets);
         if (Array.isArray(state.expediaBudgets)) setExpediaBudgets(state.expediaBudgets);
         if (Array.isArray(state.files)) setFiles(state.files);
@@ -198,12 +174,12 @@ export default function Home() {
       <section className="controlRow">
         <label>Gerçekleşen gün <input type="number" min="1" max={daysInMonth} value={day} onChange={e => setDay(Math.max(1, Number(e.target.value)))} /></label>
         <label>Ayın gün sayısı <select value={daysInMonth} onChange={e => setDaysInMonth(Number(e.target.value))}><option>28</option><option>29</option><option>30</option><option>31</option></select></label>
-        <span className="fileCount">{files.length ? `${files.length} dosya yüklendi` : "Örnek görünüm"}</span>
+        <span className="fileCount">{files.length ? `${files.length} dosya yüklendi` : "Henüz rapor yüklenmedi"}</span>
       </section>
 
       <section className="kpis">
         <article><span>Toplam bütçe</span><strong>{fmtTRY.format(model.budget)}</strong><small>Aylık plan</small></article>
-        <article><span>Gerçekleşen harcama</span><strong>{fmtTRY.format(model.spend)}</strong><small>Bütçenin %{Math.round(model.spend / model.budget * 100)}’i</small></article>
+        <article><span>Gerçekleşen harcama</span><strong>{fmtTRY.format(model.spend)}</strong><small>Bütçenin %{model.budget ? Math.round(model.spend / model.budget * 100) : 0}’i</small></article>
         <article><span>Ay sonu tahmini</span><strong>{fmtTRY.format(model.projected)}</strong><small className={model.variance < 0 ? "bad" : "good"}>{model.variance < 0 ? `${fmtTRY.format(-model.variance)} aşım riski` : `${fmtTRY.format(model.variance)} güvenli alan`}</small></article>
         <article className={riskCount ? "riskCard" : "safeCard"}><span>Risk durumu</span><strong>{riskCount ? `${riskCount} otel riskte` : "Bütçe güvende"}</strong><small>{riskCount ? "Müdahale öneriliyor" : "Mevcut hız korunabilir"}</small></article>
       </section>
@@ -212,8 +188,8 @@ export default function Home() {
         <article className="panel pacePanel">
           <div className="panelHead"><div><span className="tag">PACING</span><h2>Ay sonu bütçe görünümü</h2></div><b className={model.projected > model.budget ? "badge red" : "badge green"}>{model.projected > model.budget ? "AŞIM RİSKİ" : "PLAN İÇİNDE"}</b></div>
           <div className="paceVisual">
-            <div className="track"><span style={{ width: `${Math.min(100, model.spend / model.budget * 100)}%` }} /></div>
-            <div className="track projected"><span style={{ width: `${Math.min(100, model.projected / model.budget * 100)}%` }} /></div>
+            <div className="track"><span style={{ width: `${model.budget ? Math.min(100, model.spend / model.budget * 100) : 0}%` }} /></div>
+            <div className="track projected"><span style={{ width: `${model.budget ? Math.min(100, model.projected / model.budget * 100) : 0}%` }} /></div>
             <div className="trackLabels"><span>Bugün {fmtTRY.format(model.spend)}</span><span>Tahmin {fmtTRY.format(model.projected)}</span><span>Plan {fmtTRY.format(model.budget)}</span></div>
           </div>
           <div className="instruction"><span>→</span><p><strong>Bugünkü yönlendirme</strong>{model.variance < 0 ? ` Günlük harcamayı yaklaşık ${fmtTRY.format(-model.variance / Math.max(1, daysInMonth - day))} azaltın; önce riskli otelleri kontrol edin.` : " Büyük bütçe değişikliği gerekmiyor. Günlük hızı ve veri kalitesi uyarılarını izleyin."}</p></div>
