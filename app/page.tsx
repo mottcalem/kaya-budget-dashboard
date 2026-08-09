@@ -4,33 +4,35 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 
 type Channel = "Google Ads" | "Meta Ads" | "Yandex Ads" | "Expedia";
-type SpendRow = { channel: Channel; hotel: string; spend: number; currency: "TRY" | "USD"; clicks?: number; impressions?: number; source: string };
+type SpendRow = { channel: Channel; hotel: string; spend: number; currency: "TRY" | "USD"; clicks?: number; impressions?: number; dailyBudget?: number; source: string };
 type BudgetRow = { hotel: string; budget: number };
 
 const INITIAL_BUDGETS: BudgetRow[] = [
-  ["KP Belek", 1750000], ["Kaya Belek", 600000], ["Kaya Side", 475000],
-  ["Kaya İzmir", 250000], ["Kaya Artemis", 800000], ["KP Girne", 1150000],
-  ["Kaya İstanbul", 250000], ["Palazzo Mansions", 100000], ["Golf Club", 150000],
-  ["Kaya GNH", 450000],
+  ["KP Belek", 0], ["Kaya Belek", 9600000], ["Kaya Side", 3300000],
+  ["Kaya İzmir", 2500000], ["Kaya Artemis", 1800000], ["KP Girne", 0],
+  ["Kaya İstanbul", 0], ["Palazzo Mansions", 0], ["Golf Club", 0],
+  ["Kaya GNH", 0],
 ].map(([hotel, budget]) => ({ hotel: String(hotel), budget: Number(budget) }));
 
-const DEMO_ROWS: SpendRow[] = [
-  { channel: "Meta Ads", hotel: "KP Belek", spend: 42619, currency: "TRY", source: "Meta örnek" },
-  { channel: "Meta Ads", hotel: "Kaya Belek", spend: 16814, currency: "TRY", source: "Meta örnek" },
-  { channel: "Meta Ads", hotel: "Kaya Side", spend: 11161, currency: "TRY", source: "Meta örnek" },
-  { channel: "Meta Ads", hotel: "KP Girne", spend: 5648, currency: "TRY", source: "Meta örnek" },
-  { channel: "Meta Ads", hotel: "Golf Club", spend: 16032, currency: "TRY", source: "Meta örnek" },
-  { channel: "Meta Ads", hotel: "Kaya GNH", spend: 19043, currency: "TRY", source: "Meta örnek" },
-  { channel: "Yandex Ads", hotel: "KP Belek", spend: 127798, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "Kaya Belek", spend: 47617, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "Kaya Side", spend: 44593, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "KP Girne", spend: 24676, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "Kaya İstanbul", spend: 9050, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "Kaya İzmir", spend: 10123, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Yandex Ads", hotel: "Palazzo Mansions", spend: 25624, currency: "TRY", source: "Yandex örnek" },
-  { channel: "Expedia", hotel: "KP Belek", spend: 136.69, currency: "USD", source: "Expedia örnek" },
-  { channel: "Expedia", hotel: "Kaya Side", spend: 345.17, currency: "USD", source: "Expedia örnek" },
+const INITIAL_EXPEDIA_BUDGETS: BudgetRow[] = [
+  { hotel: "KP Belek", budget: 0 },
+  { hotel: "Kaya Side", budget: 0 },
 ];
+
+function completeHotelBudgets(saved: BudgetRow[]): BudgetRow[] {
+  const savedByHotel = new Map(saved.map(row => [row.hotel, row]));
+  const complete = INITIAL_BUDGETS.map(row => savedByHotel.get(row.hotel) ?? row);
+  const knownHotels = new Set(INITIAL_BUDGETS.map(row => row.hotel));
+  return [...complete, ...saved.filter(row => !knownHotels.has(row.hotel))];
+}
+
+function completeExpediaBudgets(saved: BudgetRow[]): BudgetRow[] {
+  const savedByHotel = new Map(saved.map(row => [row.hotel, row]));
+  return INITIAL_EXPEDIA_BUDGETS.map(row => savedByHotel.get(row.hotel) ?? row);
+}
+
+const STORAGE_KEY = "kaya-media-dashboard-v3";
+const LEGACY_STORAGE_KEYS = ["kaya-media-dashboard-v1", "kaya-media-dashboard-v2"];
 
 const fmtTRY = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
 const fmtUSD = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -95,34 +97,34 @@ function parseWorkbook(fileName: string, wb: XLSX.WorkBook): { rows: SpendRow[];
 
   const googleIdx = headerAt("Kampanya durumu");
   if (googleIdx >= 0) {
-    const h = grid[googleIdx].map(String); const ci = h.indexOf("Kampanya"), si = h.indexOf("Maliyet"), ii = h.indexOf("Göstr."), cli = h.indexOf("Tıklamalar");
+    const h = grid[googleIdx].map(String); const ci = h.indexOf("Kampanya"), si = h.indexOf("Maliyet"), ii = h.indexOf("Göstr."), cli = h.indexOf("Tıklamalar"), bi = h.indexOf("Bütçe"), bti = h.indexOf("Bütçe türü");
     const period = String(grid[Math.max(0, googleIdx - 1)]?.[0] ?? "");
     const startsAtOne = /^1\s/.test(period) || /^01[./-]/.test(period);
-    const googleRows = startsAtOne ? grid.slice(googleIdx + 1).filter(r => String(r[0]) === "Etkin").map(r => ({ channel: "Google Ads" as Channel, hotel: hotelFromCampaign(r[ci]), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY" as const, source: fileName })) : [];
-    return { rows: googleRows, warning: startsAtOne ? undefined : "Google raporu ayın 1'inden başlamıyor; yanlış pacing yaratmaması için harcama toplamına eklenmedi." };
+    const googleRows = grid.slice(googleIdx + 1).filter(r => String(r[0]) === "Etkin").map(r => ({ channel: "Google Ads" as Channel, hotel: hotelFromCampaign(r[ci]), spend: startsAtOne ? number(r[si]) : 0, impressions: startsAtOne ? number(r[ii]) : 0, clicks: startsAtOne ? number(r[cli]) : 0, dailyBudget: String(r[bti]).toLocaleLowerCase("tr-TR") === "günlük" ? number(r[bi]) : 0, currency: "TRY" as const, source: fileName }));
+    return { rows: googleRows, warning: startsAtOne ? undefined : "Google raporu ayın 1'inden başlamıyor; günlük bütçeler okundu ancak yanlış pacing yaratmaması için harcama toplamına eklenmedi." };
   }
   return { rows: [], warning: `${fileName}: Rapor formatı tanınmadı.` };
 }
 
 export default function Home() {
-  const [rows, setRows] = useState<SpendRow[]>(DEMO_ROWS);
+  const [rows, setRows] = useState<SpendRow[]>([]);
   const [budgets, setBudgets] = useState(INITIAL_BUDGETS);
-  const [expediaBudgets, setExpediaBudgets] = useState<BudgetRow[]>([{ hotel: "KP Belek", budget: 1500 }, { hotel: "Kaya Side", budget: 750 }]);
+  const [expediaBudgets, setExpediaBudgets] = useState<BudgetRow[]>(INITIAL_EXPEDIA_BUDGETS);
   const [day, setDay] = useState(8);
   const [daysInMonth, setDaysInMonth] = useState(31);
-  const [warnings, setWarnings] = useState<string[]>(["Bu cihazda henüz kaydedilmiş rapor özeti bulunmuyor. Güncel raporları yükleyin."]);
+  const [warnings, setWarnings] = useState<string[]>(["Veriler sıfırlandı. Güncel raporları yükleyin."]);
   const [files, setFiles] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem("kaya-media-dashboard-v1");
-      if (saved) {
-        const state = JSON.parse(saved);
+      const current = window.localStorage.getItem(STORAGE_KEY);
+      if (current) {
+        const state = JSON.parse(current);
+        if (Array.isArray(state.budgets)) setBudgets(completeHotelBudgets(state.budgets));
         if (Array.isArray(state.rows)) setRows(state.rows);
-        if (Array.isArray(state.budgets)) setBudgets(state.budgets);
-        if (Array.isArray(state.expediaBudgets)) setExpediaBudgets(state.expediaBudgets);
+        if (Array.isArray(state.expediaBudgets)) setExpediaBudgets(completeExpediaBudgets(state.expediaBudgets));
         if (Array.isArray(state.files)) setFiles(state.files);
         if (Array.isArray(state.warnings)) setWarnings(state.warnings);
         if (Number(state.day)) setDay(Number(state.day));
@@ -134,7 +136,8 @@ export default function Home() {
 
   useEffect(() => {
     if (!hydrated) return;
-    window.localStorage.setItem("kaya-media-dashboard-v1", JSON.stringify({ rows, budgets, expediaBudgets, files, warnings, day, daysInMonth }));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ rows, budgets, expediaBudgets, files, warnings, day, daysInMonth }));
+    LEGACY_STORAGE_KEYS.forEach(key => window.localStorage.removeItem(key));
   }, [hydrated, rows, budgets, expediaBudgets, files, warnings, day, daysInMonth]);
 
   async function onFiles(selected: FileList | null) {
@@ -144,7 +147,7 @@ export default function Home() {
       names.push(file.name);
       try {
         const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
-        const parsed = parseWorkbook(file.name, wb); fresh.push(...parsed.rows); if (parsed.budgets?.length) setBudgets(parsed.budgets); if (parsed.warning) notes.push(parsed.warning);
+        const parsed = parseWorkbook(file.name, wb); fresh.push(...parsed.rows); if (parsed.budgets?.length) setBudgets(completeHotelBudgets(parsed.budgets)); if (parsed.warning) notes.push(parsed.warning);
       } catch { notes.push(`${file.name}: Dosya okunamadı.`); }
     }
     if (fresh.length) setRows(prev => {
@@ -162,9 +165,13 @@ export default function Home() {
     const projected = day ? spend / day * daysInMonth : 0;
     const channels = (["Google Ads", "Meta Ads", "Yandex Ads"] as Channel[]).map(channel => ({ channel, spend: tryRows.filter(r => r.channel === channel).reduce((s, r) => s + r.spend, 0) }));
     const hotels = budgets.map(b => {
-      const hotelSpend = tryRows.filter(r => r.hotel === b.hotel).reduce((s, r) => s + r.spend, 0);
+      const hotelRows = tryRows.filter(r => r.hotel === b.hotel);
+      const hotelSpend = hotelRows.reduce((s, r) => s + r.spend, 0);
       const hotelProjection = day ? hotelSpend / day * daysInMonth : 0;
-      return { ...b, spend: hotelSpend, projected: hotelProjection, variance: b.budget - hotelProjection, pace: b.budget ? hotelProjection / b.budget : 0 };
+      const currentDailyBudget = hotelRows.reduce((s, r) => s + (r.dailyBudget ?? 0), 0);
+      const remainingDays = Math.max(1, daysInMonth - day);
+      const recommendedDailyLimit = Math.max(0, (b.budget - hotelSpend) / remainingDays);
+      return { ...b, spend: hotelSpend, projected: hotelProjection, currentDailyBudget, recommendedDailyLimit, variance: b.budget - hotelProjection, pace: b.budget ? hotelProjection / b.budget : 0 };
     }).sort((a, b) => b.pace - a.pace);
     const usdRows = rows.filter(r => r.currency === "USD");
     const usd = usdRows.reduce((s, r) => s + r.spend, 0);
@@ -198,7 +205,7 @@ export default function Home() {
       <section className="controlRow">
         <label>Gerçekleşen gün <input type="number" min="1" max={daysInMonth} value={day} onChange={e => setDay(Math.max(1, Number(e.target.value)))} /></label>
         <label>Ayın gün sayısı <select value={daysInMonth} onChange={e => setDaysInMonth(Number(e.target.value))}><option>28</option><option>29</option><option>30</option><option>31</option></select></label>
-        <span className="fileCount">{files.length ? `${files.length} dosya yüklendi` : "Örnek görünüm"}</span>
+        <span className="fileCount">{files.length ? `${files.length} dosya yüklendi` : "Henüz rapor yüklenmedi"}</span>
       </section>
 
       <section className="kpis">
@@ -248,9 +255,9 @@ export default function Home() {
 
       <section className="panel hotelPanel">
         <div className="panelHead"><div><span className="tag">OTEL BAZINDA</span><h2>Bütçe sağlığı ve aksiyonlar</h2></div><span className="legend"><i className="lg"/> Güvenli <i className="ly"/> İzle <i className="lr"/> Risk</span></div>
-        <div className="tableWrap"><table><thead><tr><th>Otel</th><th>Bütçe</th><th>Harcama</th><th>Ay sonu tahmini</th><th>Pacing</th><th>Durum</th></tr></thead><tbody>{model.hotels.map(h => {
+        <div className="tableWrap"><table><thead><tr><th>Otel</th><th>Aylık bütçe</th><th>Harcama</th><th>Mevcut günlük bütçe</th><th>Önerilen günlük limit</th><th>Ay sonu tahmini</th><th>Pacing</th><th>Durum</th></tr></thead><tbody>{model.hotels.map(h => {
           const state = h.pace > 1 ? "risk" : h.pace > .86 ? "watch" : "safe";
-          return <tr key={h.hotel}><td><strong>{h.hotel}</strong></td><td>{fmtTRY.format(h.budget)}</td><td>{fmtTRY.format(h.spend)}</td><td>{fmtTRY.format(h.projected)}</td><td><div className="rowPace"><span className={state} style={{ width: `${Math.min(100, h.pace * 100)}%` }} /></div><small>%{Math.round(h.pace * 100)}</small></td><td><b className={`status ${state}`}>{state === "risk" ? "BÜTÇE AZALT" : state === "watch" ? "İZLE" : "GÜVENLİ"}</b></td></tr>;
+          return <tr key={h.hotel}><td><strong>{h.hotel}</strong></td><td>{fmtTRY.format(h.budget)}</td><td>{fmtTRY.format(h.spend)}</td><td>{h.currentDailyBudget ? fmtTRY.format(h.currentDailyBudget) : "—"}</td><td><strong>{h.budget ? fmtTRY.format(h.recommendedDailyLimit) : "—"}</strong></td><td>{fmtTRY.format(h.projected)}</td><td><div className="rowPace"><span className={state} style={{ width: `${Math.min(100, h.pace * 100)}%` }} /></div><small>%{Math.round(h.pace * 100)}</small></td><td><b className={`status ${state}`}>{state === "risk" ? "BÜTÇE AZALT" : state === "watch" ? "İZLE" : "GÜVENLİ"}</b></td></tr>;
         })}</tbody></table></div>
       </section>
 
