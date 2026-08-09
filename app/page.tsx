@@ -144,23 +144,25 @@ export default function Home() {
     const spend = tryRows.reduce((s, r) => s + r.spend, 0);
     const budget = budgets.reduce((s, r) => s + r.budget, 0);
     const projected = day ? spend / day * daysInMonth : 0;
+    const remainingDays = Math.max(0, daysInMonth - day);
+    const safeDaily = remainingDays ? Math.max(0, budget - spend) / remainingDays : 0;
     const channels = (["Google Ads", "Meta Ads", "Yandex Ads"] as Channel[]).map(channel => ({ channel, spend: tryRows.filter(r => r.channel === channel).reduce((s, r) => s + r.spend, 0) }));
     const hotels = budgets.map(b => {
       const hotelSpend = tryRows.filter(r => r.hotel === b.hotel).reduce((s, r) => s + r.spend, 0);
       const hotelProjection = day ? hotelSpend / day * daysInMonth : 0;
-      return { ...b, spend: hotelSpend, projected: hotelProjection, variance: b.budget - hotelProjection, pace: b.budget ? hotelProjection / b.budget : 0 };
+      const hotelSafeDaily = remainingDays ? Math.max(0, b.budget - hotelSpend) / remainingDays : 0;
+      return { ...b, spend: hotelSpend, projected: hotelProjection, variance: b.budget - hotelProjection, safeDaily: hotelSafeDaily, pace: b.budget ? hotelProjection / b.budget : 0 };
     }).sort((a, b) => b.pace - a.pace);
     const usdRows = rows.filter(r => r.currency === "USD");
     const usd = usdRows.reduce((s, r) => s + r.spend, 0);
     const expediaHotels = expediaBudgets.map(b => {
       const hotelSpend = usdRows.filter(r => r.hotel === b.hotel).reduce((s, r) => s + r.spend, 0);
       const hotelProjection = day ? hotelSpend / day * daysInMonth : 0;
-      const remainingDays = Math.max(1, daysInMonth - day);
-      return { ...b, spend: hotelSpend, projected: hotelProjection, remaining: b.budget - hotelSpend, safeDaily: Math.max(0, (b.budget - hotelSpend) / remainingDays), pace: b.budget ? hotelProjection / b.budget : 0 };
+      return { ...b, spend: hotelSpend, projected: hotelProjection, remaining: b.budget - hotelSpend, safeDaily: remainingDays ? Math.max(0, (b.budget - hotelSpend) / remainingDays) : 0, pace: b.budget ? hotelProjection / b.budget : 0 };
     });
     const expediaBudget = expediaBudgets.reduce((s, b) => s + b.budget, 0);
     const expediaProjected = day ? usd / day * daysInMonth : 0;
-    return { spend, budget, projected, remaining: budget - spend, variance: budget - projected, channels, hotels, usd, expediaHotels, expediaBudget, expediaProjected };
+    return { spend, budget, projected, remaining: budget - spend, variance: budget - projected, safeDaily, remainingDays, channels, hotels, usd, expediaHotels, expediaBudget, expediaProjected };
   }, [rows, budgets, expediaBudgets, day, daysInMonth]);
 
   const riskCount = model.hotels.filter(h => h.pace > 1).length;
@@ -200,7 +202,7 @@ export default function Home() {
             <div className="track projected"><span style={{ width: `${model.budget ? Math.min(100, model.projected / model.budget * 100) : 0}%` }} /></div>
             <div className="trackLabels"><span>Bugün {fmtTRY.format(model.spend)}</span><span>Tahmin {fmtTRY.format(model.projected)}</span><span>Plan {fmtTRY.format(model.budget)}</span></div>
           </div>
-          <div className="instruction"><span>→</span><p><strong>Bugünkü yönlendirme</strong>{model.variance < 0 ? ` Günlük harcamayı yaklaşık ${fmtTRY.format(-model.variance / Math.max(1, daysInMonth - day))} azaltın; önce riskli otelleri kontrol edin.` : " Büyük bütçe değişikliği gerekmiyor. Günlük hızı ve veri kalitesi uyarılarını izleyin."}</p></div>
+          <div className="instruction"><span>→</span><p><strong>Hedefte kalmak için günlük bütçe: {fmtTRY.format(model.safeDaily)}</strong>{model.remainingDays ? ` Kalan ${model.remainingDays} gün boyunca toplam günlük harcamayı bu seviyede tutun; otel bazındaki limitleri aşağıdan izleyin.` : " Ay tamamlandı; yeni ay bütçesini planlayın."}</p></div>
         </article>
 
         <article className="panel">
@@ -232,9 +234,9 @@ export default function Home() {
 
       <section className="panel hotelPanel">
         <div className="panelHead"><div><span className="tag">OTEL BAZINDA</span><h2>Bütçe sağlığı ve aksiyonlar</h2></div><span className="legend"><i className="lg"/> Güvenli <i className="ly"/> İzle <i className="lr"/> Risk</span></div>
-        <div className="tableWrap"><table><thead><tr><th>Otel</th><th>Bütçe</th><th>Harcama</th><th>Ay sonu tahmini</th><th>Pacing</th><th>Durum</th></tr></thead><tbody>{model.hotels.map(h => {
+        <div className="tableWrap"><table><thead><tr><th>Otel</th><th>Bütçe</th><th>Harcama</th><th>Ay sonu tahmini</th><th>Önerilen günlük bütçe</th><th>Pacing</th><th>Durum</th></tr></thead><tbody>{model.hotels.map(h => {
           const state = h.pace > 1 ? "risk" : h.pace > .86 ? "watch" : "safe";
-          return <tr key={h.hotel}><td><strong>{h.hotel}</strong></td><td>{fmtTRY.format(h.budget)}</td><td>{fmtTRY.format(h.spend)}</td><td>{fmtTRY.format(h.projected)}</td><td><div className="rowPace"><span className={state} style={{ width: `${Math.min(100, h.pace * 100)}%` }} /></div><small>%{Math.round(h.pace * 100)}</small></td><td><b className={`status ${state}`}>{state === "risk" ? "BÜTÇE AZALT" : state === "watch" ? "İZLE" : "GÜVENLİ"}</b></td></tr>;
+          return <tr key={h.hotel}><td><strong>{h.hotel}</strong></td><td>{fmtTRY.format(h.budget)}</td><td>{fmtTRY.format(h.spend)}</td><td>{fmtTRY.format(h.projected)}</td><td><strong className={`dailyBudget ${state}`}>{fmtTRY.format(h.safeDaily)}</strong><small className="dailyNote"> / gün · {model.remainingDays} gün</small></td><td><div className="rowPace"><span className={state} style={{ width: `${Math.min(100, h.pace * 100)}%` }} /></div><small>%{Math.round(h.pace * 100)}</small></td><td><b className={`status ${state}`}>{state === "risk" ? "BÜTÇE AZALT" : state === "watch" ? "İZLE" : "GÜVENLİ"}</b></td></tr>;
         })}</tbody></table></div>
       </section>
 
