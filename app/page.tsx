@@ -12,6 +12,10 @@ const fmtTRY = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TR
 const fmtUSD = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const fmtNum = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 });
 
+const currentDate = new Date();
+const storageMonth = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}`;
+const periodLabel = currentDate.toLocaleString("tr-TR", { month: "long", year: "numeric" });
+
 function hotelFromCampaign(value: unknown) {
   const n = String(value ?? "").toLocaleLowerCase("tr-TR");
   if (n.includes("kp belek")) return "KP Belek";
@@ -96,21 +100,25 @@ export default function Home() {
       const saved = window.localStorage.getItem("kaya-media-dashboard-v1");
       if (saved) {
         const state = JSON.parse(saved);
-        if (Array.isArray(state.rows)) setRows(state.rows.filter((r: SpendRow) => !String(r.source).includes("örnek")));
-        if (Array.isArray(state.budgets)) setBudgets(state.budgets);
-        if (Array.isArray(state.expediaBudgets)) setExpediaBudgets(state.expediaBudgets);
-        if (Array.isArray(state.files)) setFiles(state.files);
-        if (Array.isArray(state.warnings)) setWarnings(state.warnings);
+        const sameMonth = !state.period || state.period === storageMonth;
+        if (Array.isArray(state.rows) && sameMonth) setRows(state.rows.filter((r: SpendRow) => !String(r.source).includes("örnek")));
+        if (Array.isArray(state.budgets) && sameMonth) setBudgets(state.budgets);
+        if (Array.isArray(state.expediaBudgets) && sameMonth) setExpediaBudgets(state.expediaBudgets);
+        if (Array.isArray(state.files) && sameMonth) setFiles(state.files);
+        if (Array.isArray(state.warnings) && sameMonth) setWarnings(state.warnings);
         if (Number(state.day)) setDay(Number(state.day));
         if (Number(state.daysInMonth)) setDaysInMonth(Number(state.daysInMonth));
+        if (!sameMonth) setWarnings(["Yeni aya geçildi; önceki ayın bütçeleri temizlendi. Raporları yeniden yükleyin veya bu ay için bütçe girin."]);
       }
-    } catch { setWarnings(["Cihazdaki önceki özet okunamadı. Raporları yeniden yükleyin."]); }
+    } catch {
+      setWarnings(["Cihazdaki önceki özet okunamadı. Raporları yeniden yükleyin."]);
+    }
     setHydrated(true);
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
-    window.localStorage.setItem("kaya-media-dashboard-v1", JSON.stringify({ rows, budgets, expediaBudgets, files, warnings, day, daysInMonth }));
+    window.localStorage.setItem("kaya-media-dashboard-v1", JSON.stringify({ period: storageMonth, rows, budgets, expediaBudgets, files, warnings, day, daysInMonth }));
   }, [hydrated, rows, budgets, expediaBudgets, files, warnings, day, daysInMonth]);
 
   async function onFiles(selected: FileList | null) {
@@ -162,7 +170,7 @@ export default function Home() {
     <main>
       <header className="topbar">
         <div className="brand"><span className="mark">K</span><div><strong>Kaya Hotels</strong><small>Media Budget Control</small></div></div>
-        <div className="period"><span className="liveDot" /> Ağustos 2026 · Gün {day}/{daysInMonth}</div>
+        <div className="period"><span className="liveDot" /> {periodLabel} · Gün {day}/{daysInMonth}</div>
       </header>
 
       <section className="hero">
