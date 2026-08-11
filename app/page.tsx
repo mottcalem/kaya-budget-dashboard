@@ -139,6 +139,16 @@ export default function Home() {
     setWarnings(notes.length ? notes : ["Raporlar başarıyla tanındı ve özetlendi."]);
   }
 
+  function clearSpendReports() {
+    const confirmed = window.confirm("Yüklenen harcama raporları silinsin mi? Otel bütçeleri korunacaktır.");
+    if (!confirmed) return;
+
+    setRows([]);
+    setFiles([]);
+    setWarnings(["Harcama raporları silindi. Otel bütçeleri korunuyor; yeni raporları yükleyebilirsiniz."]);
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
   const model = useMemo(() => {
     const tryRows = rows.filter(r => r.currency === "TRY");
     const spend = tryRows.reduce((s, r) => s + r.spend, 0);
@@ -184,7 +194,10 @@ export default function Home() {
       <section className="controlRow">
         <label>Gerçekleşen gün <input type="number" min="1" max={daysInMonth} value={day} onChange={e => setDay(Math.max(1, Number(e.target.value)))} /></label>
         <label>Ayın gün sayısı <select value={daysInMonth} onChange={e => setDaysInMonth(Number(e.target.value))}><option>28</option><option>29</option><option>30</option><option>31</option></select></label>
-        <span className="fileCount">{files.length ? `${files.length} dosya yüklendi` : "Henüz rapor yüklenmedi"}</span>
+        <div className="fileControls">
+          <span className="fileCount">{files.length ? `${files.length} dosya yüklendi` : "Henüz rapor yüklenmedi"}</span>
+          {files.length > 0 && <button className="clearReports" type="button" onClick={clearSpendReports}>Harcama raporlarını sil</button>}
+        </div>
       </section>
 
       <section className="kpis">
