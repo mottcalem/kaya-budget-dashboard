@@ -92,6 +92,7 @@ export default function Home() {
   const [warnings, setWarnings] = useState<string[]>(["Henüz rapor yüklenmedi. Excel raporlarınızı yükleyerek özet oluşturun."]);
   const [files, setFiles] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
+  const [showAllExpediaHotels, setShowAllExpediaHotels] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -185,6 +186,8 @@ export default function Home() {
 
   const riskCount = model.hotels.filter(h => h.pace > 1).length;
   const maxChannel = Math.max(...model.channels.map(c => c.spend), 1);
+  const visibleExpediaHotels = showAllExpediaHotels ? model.expediaHotels : model.expediaHotels.filter(h => h.budget > 0);
+  const hiddenExpediaHotelCount = model.expediaHotels.filter(h => h.budget <= 0).length;
 
   return (
     <main>
@@ -241,16 +244,17 @@ export default function Home() {
           <div><span>Ay sonu tahmini</span><strong>{fmtUSD.format(model.expediaProjected)}</strong></div>
           <div><span>Tahmini fark</span><strong className={model.expediaBudget - model.expediaProjected < 0 ? "badText" : "goodText"}>{fmtUSD.format(model.expediaBudget - model.expediaProjected)}</strong></div>
         </div>
-        <div className="expediaHotels">{model.expediaHotels.map((h, i) => {
+        <div className="expediaHotels">{visibleExpediaHotels.map((h, i) => {
           const risk = h.pace > 1;
           return <article key={h.hotel}>
             <div className="expediaHotelHead"><div><small>EXPEDIA HOTEL {String(i + 1).padStart(2, "0")}</small><h3>{h.hotel}</h3></div><b className={`status ${risk ? "risk" : h.pace > .86 ? "watch" : "safe"}`}>{risk ? "AŞIM RİSKİ" : h.pace > .86 ? "İZLE" : "GÜVENLİ"}</b></div>
             <div className="expediaNumbers"><p><span>Bütçe</span><strong>{fmtUSD.format(h.budget)}</strong></p><p><span>Harcama</span><strong>{fmtUSD.format(h.spend)}</strong></p><p><span>Tahmin</span><strong>{fmtUSD.format(h.projected)}</strong></p></div>
             <div className="expediaPace"><span className={risk ? "risk" : "safe"} style={{ width: `${Math.min(100, h.pace * 100)}%` }} /></div>
             <div className="expediaAction"><span>{risk ? "↓" : "→"}</span><p><strong>{risk ? "Günlük harcamayı düşür" : "Mevcut hız bütçe içinde"}</strong>Kalan günler için güvenli günlük limit: <b>{fmtUSD.format(h.safeDaily)}</b></p></div>
-            <label className="expediaBudgetInput"><span>Aylık bütçe</span><input aria-label={`${h.hotel} Expedia bütçesi`} type="number" value={h.budget} onChange={e => setExpediaBudgets(old => old.map((x, n) => n === i ? { ...x, budget: Number(e.target.value) } : x))} /></label>
+            <label className="expediaBudgetInput"><span>Aylık bütçe</span><input aria-label={`${h.hotel} Expedia bütçesi`} type="number" value={h.budget} onChange={e => setExpediaBudgets(old => old.map(x => x.hotel === h.hotel ? { ...x, budget: Number(e.target.value) } : x))} /></label>
           </article>;
         })}</div>
+        {hiddenExpediaHotelCount > 0 && <button className="expediaMore" type="button" aria-expanded={showAllExpediaHotels} onClick={() => setShowAllExpediaHotels(value => !value)}>{showAllExpediaHotels ? "Daha az göster" : `Daha fazla görüntüle (${hiddenExpediaHotelCount})`}</button>}
       </section>
 
       <section className="panel hotelPanel">
