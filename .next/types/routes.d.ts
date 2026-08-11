@@ -20,14 +20,13 @@ declare global {
 }
 
 declare namespace VinextRouteTypes {
-  type PageRoute = "/" | "/kampanyalar";
+  type PageRoute = "/";
   type LayoutRoute = "/";
   type RouteHandlerRoute = never;
-  type AppRoute = "/" | "/kampanyalar";
+  type AppRoute = "/";
 
   interface ParamMap {
     "/": {};
-    "/kampanyalar": {};
   }
 
   interface LayoutSlotMap {
