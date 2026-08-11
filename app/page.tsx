@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import * as XLSX from "xlsx";
 
 type Channel = "Google Ads" | "Meta Ads" | "Yandex Ads" | "Expedia";
-type SpendRow = { channel: Channel; hotel: string; spend: number; currency: "TRY" | "USD"; clicks?: number; impressions?: number; source: string };
+type SpendRow = { channel: Channel; hotel: string; campaign: string; spend: number; currency: "TRY" | "USD"; clicks?: number; impressions?: number; source: string };
 type BudgetRow = { hotel: string; budget: number };
 
 
@@ -56,21 +57,21 @@ function parseWorkbook(fileName: string, wb: XLSX.WorkBook): { rows: SpendRow[];
   if (metaIdx >= 0) {
     const h = grid[metaIdx].map(String); const ci = h.indexOf("Kampanya Adı"), si = h.indexOf("Harcanan Tutar (TRY)"), ii = h.indexOf("Gösterim"), cli = h.indexOf("Tıklamalar (Tümü)");
     const items = latest(grid.slice(metaIdx + 1), 0, v => String(v).slice(0, 7));
-    return { rows: items.map(r => ({ channel: "Meta Ads", hotel: hotelFromCampaign(r[ci]), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY", source: fileName })) };
+    return { rows: items.map(r => ({ channel: "Meta Ads", hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY", source: fileName })) };
   }
 
   const yandexIdx = headerAt("Expenditure, ₺");
   if (yandexIdx >= 0) {
     const h = grid[yandexIdx].map(String); const ci = h.indexOf("Campaign name"), si = h.indexOf("Expenditure, ₺"), ii = h.indexOf("Impressions"), cli = h.indexOf("Clicks");
     const items = latest(grid.slice(yandexIdx + 2), 0, v => { const [d,m,y] = String(v).split("."); return d && m && y ? `${y}-${m}` : ""; });
-    return { rows: items.map(r => ({ channel: "Yandex Ads", hotel: hotelFromCampaign(r[ci]), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY", source: fileName })) };
+    return { rows: items.map(r => ({ channel: "Yandex Ads", hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY", source: fileName })) };
   }
 
   const expediaIdx = headerAt("Gross Bookings total");
   if (expediaIdx >= 0) {
     const h = grid[expediaIdx].map(String); const ci = h.indexOf("Campaign"), si = h.indexOf("Spend"), ii = h.indexOf("Impressions"), cli = h.indexOf("Clicks");
     const items = latest(grid.slice(expediaIdx + 1), 0, v => { const [m,d,y] = String(v).split("/"); return m && d && y ? `${y}-${m}` : ""; });
-    return { rows: items.map(r => ({ channel: "Expedia", hotel: hotelFromCampaign(r[ci]), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "USD", source: fileName })) };
+    return { rows: items.map(r => ({ channel: "Expedia", hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "USD", source: fileName })) };
   }
 
   const googleIdx = headerAt("Kampanya durumu");
@@ -78,7 +79,7 @@ function parseWorkbook(fileName: string, wb: XLSX.WorkBook): { rows: SpendRow[];
     const h = grid[googleIdx].map(String); const ci = h.indexOf("Kampanya"), si = h.indexOf("Maliyet"), ii = h.indexOf("Göstr."), cli = h.indexOf("Tıklamalar");
     const period = String(grid[Math.max(0, googleIdx - 1)]?.[0] ?? "");
     const startsAtOne = /^1\s/.test(period) || /^01[./-]/.test(period);
-    const googleRows = startsAtOne ? grid.slice(googleIdx + 1).filter(r => String(r[0]) === "Etkin").map(r => ({ channel: "Google Ads" as Channel, hotel: hotelFromCampaign(r[ci]), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY" as const, source: fileName })) : [];
+    const googleRows = startsAtOne ? grid.slice(googleIdx + 1).filter(r => String(r[0]) === "Etkin").map(r => ({ channel: "Google Ads" as Channel, hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY" as const, source: fileName })) : [];
     return { rows: googleRows, warning: startsAtOne ? undefined : "Google raporu ayın 1'inden başlamıyor; yanlış pacing yaratmaması için harcama toplamına eklenmedi." };
   }
   return { rows: [], warning: `${fileName}: Rapor formatı tanınmadı.` };
@@ -139,6 +140,16 @@ export default function Home() {
     setWarnings(notes.length ? notes : ["Raporlar başarıyla tanındı ve özetlendi."]);
   }
 
+  function clearSpendReports() {
+    const confirmed = window.confirm("Yüklenen harcama raporları silinsin mi? Otel bütçeleri korunacaktır.");
+    if (!confirmed) return;
+
+    setRows([]);
+    setFiles([]);
+    setWarnings(["Harcama raporları silindi. Otel bütçeleri korunuyor; yeni raporları yükleyebilirsiniz."]);
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
   const model = useMemo(() => {
     const tryRows = rows.filter(r => r.currency === "TRY");
     const spend = tryRows.reduce((s, r) => s + r.spend, 0);
@@ -172,7 +183,7 @@ export default function Home() {
     <main>
       <header className="topbar">
         <div className="brand"><span className="mark">K</span><div><strong>Kaya Hotels</strong><small>Media Budget Control</small></div></div>
-        <div className="period"><span className="liveDot" /> {periodLabel} · Gün {day}/{daysInMonth}</div>
+        <div className="topActions"><Link className="pageLink" href="/kampanyalar">Kampanyalar</Link><div className="period"><span className="liveDot" /> {periodLabel} · Gün {day}/{daysInMonth}</div></div>
       </header>
 
       <section className="hero">
@@ -184,7 +195,10 @@ export default function Home() {
       <section className="controlRow">
         <label>Gerçekleşen gün <input type="number" min="1" max={daysInMonth} value={day} onChange={e => setDay(Math.max(1, Number(e.target.value)))} /></label>
         <label>Ayın gün sayısı <select value={daysInMonth} onChange={e => setDaysInMonth(Number(e.target.value))}><option>28</option><option>29</option><option>30</option><option>31</option></select></label>
-        <span className="fileCount">{files.length ? `${files.length} dosya yüklendi` : "Henüz rapor yüklenmedi"}</span>
+        <div className="fileControls">
+          <span className="fileCount">{files.length ? `${files.length} dosya yüklendi` : "Henüz rapor yüklenmedi"}</span>
+          {files.length > 0 && <button className="clearReports" type="button" onClick={clearSpendReports}>Harcama raporlarını sil</button>}
+        </div>
       </section>
 
       <section className="kpis">
