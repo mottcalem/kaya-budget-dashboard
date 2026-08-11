@@ -1,0 +1,1 @@
+import{t as e}from"./rsc-CIapMC6f.js";var t=e(()=>{throw Error(`Unexpectedly client reference export 'default' is called on server`)},`21fce660f2b9`,`default`);export{t as default};
