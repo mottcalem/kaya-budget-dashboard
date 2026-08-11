@@ -3,12 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
+import { defaultBudgets, withDefaultHotels, type BudgetRow } from "./budgets";
 
 type Channel = "Google Ads" | "Meta Ads" | "Yandex Ads" | "Expedia";
 type SpendRow = { channel: Channel; hotel: string; campaign: string; spend: number; currency: "TRY" | "USD"; clicks?: number; impressions?: number; source: string };
-type BudgetRow = { hotel: string; budget: number };
-
-
 const fmtTRY = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
 const fmtUSD = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const fmtNum = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 });
@@ -87,8 +85,8 @@ function parseWorkbook(fileName: string, wb: XLSX.WorkBook): { rows: SpendRow[];
 
 export default function Home() {
   const [rows, setRows] = useState<SpendRow[]>([]);
-  const [budgets, setBudgets] = useState<BudgetRow[]>([]);
-  const [expediaBudgets, setExpediaBudgets] = useState<BudgetRow[]>([]);
+  const [budgets, setBudgets] = useState<BudgetRow[]>(defaultBudgets);
+  const [expediaBudgets, setExpediaBudgets] = useState<BudgetRow[]>(defaultBudgets);
   const [day, setDay] = useState(8);
   const [daysInMonth, setDaysInMonth] = useState(31);
   const [warnings, setWarnings] = useState<string[]>(["Henüz rapor yüklenmedi. Excel raporlarınızı yükleyerek özet oluşturun."]);
@@ -97,24 +95,33 @@ export default function Home() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("kaya-media-dashboard-v1");
-      if (saved) {
-        const state = JSON.parse(saved);
-        const sameMonth = !state.period || state.period === storageMonth;
-        if (Array.isArray(state.rows) && sameMonth) setRows(state.rows.filter((r: SpendRow) => !String(r.source).includes("örnek")));
-        if (Array.isArray(state.budgets) && sameMonth) setBudgets(state.budgets);
-        if (Array.isArray(state.expediaBudgets) && sameMonth) setExpediaBudgets(state.expediaBudgets);
-        if (Array.isArray(state.files) && sameMonth) setFiles(state.files);
-        if (Array.isArray(state.warnings) && sameMonth) setWarnings(state.warnings);
-        if (Number(state.day)) setDay(Number(state.day));
-        if (Number(state.daysInMonth)) setDaysInMonth(Number(state.daysInMonth));
-        if (!sameMonth) setWarnings(["Yeni aya geçildi; önceki ayın bütçeleri temizlendi. Raporları yeniden yükleyin veya bu ay için bütçe girin."]);
+    let cancelled = false;
+
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const saved = window.localStorage.getItem("kaya-media-dashboard-v1");
+        if (saved) {
+          const state = JSON.parse(saved);
+          const sameMonth = !state.period || state.period === storageMonth;
+          if (Array.isArray(state.rows) && sameMonth) setRows(state.rows.filter((r: SpendRow) => !String(r.source).includes("örnek")));
+          if (sameMonth) {
+            setBudgets(withDefaultHotels(Array.isArray(state.budgets) ? state.budgets : undefined));
+            setExpediaBudgets(withDefaultHotels(Array.isArray(state.expediaBudgets) ? state.expediaBudgets : undefined));
+          }
+          if (Array.isArray(state.files) && sameMonth) setFiles(state.files);
+          if (Array.isArray(state.warnings) && sameMonth) setWarnings(state.warnings);
+          if (Number(state.day)) setDay(Number(state.day));
+          if (Number(state.daysInMonth)) setDaysInMonth(Number(state.daysInMonth));
+          if (!sameMonth) setWarnings(["Yeni aya geçildi; önceki ayın bütçeleri temizlendi. Raporları yeniden yükleyin veya bu ay için bütçe girin."]);
+        }
+      } catch {
+        setWarnings(["Cihazdaki önceki özet okunamadı. Raporları yeniden yükleyin."]);
       }
-    } catch {
-      setWarnings(["Cihazdaki önceki özet okunamadı. Raporları yeniden yükleyin."]);
-    }
-    setHydrated(true);
+      setHydrated(true);
+    });
+
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -129,7 +136,7 @@ export default function Home() {
       names.push(file.name);
       try {
         const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
-        const parsed = parseWorkbook(file.name, wb); fresh.push(...parsed.rows); if (parsed.budgets?.length) setBudgets(parsed.budgets); if (parsed.warning) notes.push(parsed.warning);
+        const parsed = parseWorkbook(file.name, wb); fresh.push(...parsed.rows); if (parsed.budgets?.length) setBudgets(withDefaultHotels(parsed.budgets)); if (parsed.warning) notes.push(parsed.warning);
       } catch { notes.push(`${file.name}: Dosya okunamadı.`); }
     }
     if (fresh.length) setRows(prev => {

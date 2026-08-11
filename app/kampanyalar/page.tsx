@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { defaultBudgets, withDefaultHotels, type BudgetRow } from "../budgets";
 
 type Channel = "Google Ads" | "Meta Ads" | "Yandex Ads" | "Expedia";
 type SpendRow = {
@@ -12,8 +13,6 @@ type SpendRow = {
   currency: "TRY" | "USD";
   source: string;
 };
-type BudgetRow = { hotel: string; budget: number };
-
 type CampaignRow = {
   channel: Channel;
   campaign: string;
@@ -23,6 +22,8 @@ type CampaignRow = {
 };
 
 const STORAGE_KEY = "kaya-media-dashboard-v1";
+const currentDate = new Date();
+const storageMonth = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}`;
 const fmtTRY = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
 const fmtUSD = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const fmtMoney = (value: number, currency: "TRY" | "USD") => currency === "USD" ? fmtUSD.format(value) : fmtTRY.format(value);
@@ -35,14 +36,14 @@ export default function CampaignsPage() {
   const [daysInMonth, setDaysInMonth] = useState(31);
   const [hydrated, setHydrated] = useState(false);
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("Tümü");
-  const [budgets, setBudgets] = useState<BudgetRow[]>([]);
-  const [expediaBudgets, setExpediaBudgets] = useState<BudgetRow[]>([]);
+  const [budgets, setBudgets] = useState<BudgetRow[]>(defaultBudgets);
+  const [expediaBudgets, setExpediaBudgets] = useState<BudgetRow[]>(defaultBudgets);
 
   useEffect(() => {
     let cancelled = false;
     let savedRows: SpendRow[] = [];
-    let savedBudgets: BudgetRow[] = [];
-    let savedExpediaBudgets: BudgetRow[] = [];
+    let savedBudgets = defaultBudgets();
+    let savedExpediaBudgets = defaultBudgets();
     let savedDay = 1;
     let savedDaysInMonth = 31;
 
@@ -50,11 +51,14 @@ export default function CampaignsPage() {
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const state = JSON.parse(saved);
-        if (Array.isArray(state.rows)) savedRows = state.rows;
-        if (Array.isArray(state.budgets)) savedBudgets = state.budgets;
-        if (Array.isArray(state.expediaBudgets)) savedExpediaBudgets = state.expediaBudgets;
-        if (Number(state.day)) savedDay = Number(state.day);
-        if (Number(state.daysInMonth)) savedDaysInMonth = Number(state.daysInMonth);
+        const sameMonth = !state.period || state.period === storageMonth;
+        if (sameMonth) {
+          if (Array.isArray(state.rows)) savedRows = state.rows;
+          savedBudgets = withDefaultHotels(Array.isArray(state.budgets) ? state.budgets : undefined);
+          savedExpediaBudgets = withDefaultHotels(Array.isArray(state.expediaBudgets) ? state.expediaBudgets : undefined);
+          if (Number(state.day)) savedDay = Number(state.day);
+          if (Number(state.daysInMonth)) savedDaysInMonth = Number(state.daysInMonth);
+        }
       }
     } catch { /* Bozuk bir yerel kayıt boş kampanya görünümüne düşer. */ }
 
