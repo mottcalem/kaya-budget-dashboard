@@ -6,7 +6,8 @@ import * as XLSX from "xlsx";
 import { defaultBudgets, withDefaultHotels, type BudgetRow } from "./budgets";
 
 type Channel = "Google Ads" | "Meta Ads" | "Yandex Ads" | "Expedia";
-type SpendRow = { channel: Channel; hotel: string; campaign: string; spend: number; currency: "TRY" | "USD"; clicks?: number; impressions?: number; source: string };
+type SpendRow = { channel: Channel; hotel: string; campaign: string; spend: number; currency: "TRY" | "USD"; clicks?: number; impressions?: number; source: string; reportDay?: number };
+type ParsedWorkbook = { rows: SpendRow[]; budgets?: BudgetRow[]; warning?: string; reportDay?: number };
 const fmtTRY = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
 const fmtUSD = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const fmtNum = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 });
@@ -32,7 +33,34 @@ function hotelFromCampaign(value: unknown) {
 
 const number = (v: unknown) => typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9,.-]/g, "").replaceAll(",", "")) || 0;
 
-function parseWorkbook(fileName: string, wb: XLSX.WorkBook): { rows: SpendRow[]; budgets?: BudgetRow[]; warning?: string } {
+function validReportDay(year: number, month: number, day: number) {
+  return year === currentDate.getFullYear() && month === currentDate.getMonth() + 1 && day >= 1 && day <= 31 ? day : undefined;
+}
+
+function reportDayFrom(value: unknown, order: "ymd" | "dmy" | "mdy") {
+  if (value instanceof Date) return validReportDay(value.getFullYear(), value.getMonth() + 1, value.getDate());
+  if (typeof value === "number") {
+    const parsed = XLSX.SSF.parse_date_code(value);
+    return parsed ? validReportDay(parsed.y, parsed.m, parsed.d) : undefined;
+  }
+
+  const text = String(value ?? "");
+  const numericDates = [...text.matchAll(/(\d{1,4})[./-](\d{1,2})[./-](\d{1,4})/g)].map(match => {
+    const parts = match.slice(1).map(Number);
+    const [year, month, day] = order === "ymd" ? parts : order === "dmy" ? [parts[2], parts[1], parts[0]] : [parts[2], parts[0], parts[1]];
+    return validReportDay(year, month, day);
+  }).filter((day): day is number => Boolean(day));
+
+  const turkishMonths: Record<string, number> = { ocak: 1, şubat: 2, mart: 3, nisan: 4, mayıs: 5, haziran: 6, temmuz: 7, ağustos: 8, eylül: 9, ekim: 10, kasım: 11, aralık: 12 };
+  const turkishDates = [...text.toLocaleLowerCase("tr-TR").matchAll(/(\d{1,2})\s+(ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık)\s+(\d{4})/g)].map(match => validReportDay(Number(match[3]), turkishMonths[match[2]], Number(match[1]))).filter((day): day is number => Boolean(day));
+  return [...numericDates, ...turkishDates].sort((a, b) => b - a)[0];
+}
+
+function maxReportDay(values: unknown[], order: "ymd" | "dmy" | "mdy") {
+  return values.map(value => reportDayFrom(value, order)).filter((day): day is number => Boolean(day)).sort((a, b) => b - a)[0];
+}
+
+function parseWorkbook(fileName: string, wb: XLSX.WorkBook): ParsedWorkbook {
   const sheet = wb.Sheets[wb.SheetNames[0]];
   const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: null });
   const headerAt = (needle: string) => grid.findIndex(r => r.some(c => String(c ?? "").includes(needle)));
@@ -55,21 +83,24 @@ function parseWorkbook(fileName: string, wb: XLSX.WorkBook): { rows: SpendRow[];
   if (metaIdx >= 0) {
     const h = grid[metaIdx].map(String); const ci = h.indexOf("Kampanya Adı"), si = h.indexOf("Harcanan Tutar (TRY)"), ii = h.indexOf("Gösterim"), cli = h.indexOf("Tıklamalar (Tümü)");
     const items = latest(grid.slice(metaIdx + 1), 0, v => String(v).slice(0, 7));
-    return { rows: items.map(r => ({ channel: "Meta Ads", hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY", source: fileName })) };
+    const reportDay = maxReportDay(grid.slice(metaIdx + 1).map(r => r[0]), "ymd");
+    return { reportDay, rows: items.map(r => ({ channel: "Meta Ads", hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY", source: fileName, reportDay })) };
   }
 
   const yandexIdx = headerAt("Expenditure, ₺");
   if (yandexIdx >= 0) {
     const h = grid[yandexIdx].map(String); const ci = h.indexOf("Campaign name"), si = h.indexOf("Expenditure, ₺"), ii = h.indexOf("Impressions"), cli = h.indexOf("Clicks");
     const items = latest(grid.slice(yandexIdx + 2), 0, v => { const [d,m,y] = String(v).split("."); return d && m && y ? `${y}-${m}` : ""; });
-    return { rows: items.map(r => ({ channel: "Yandex Ads", hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY", source: fileName })) };
+    const reportDay = maxReportDay(grid.slice(yandexIdx + 2).map(r => r[0]), "dmy");
+    return { reportDay, rows: items.map(r => ({ channel: "Yandex Ads", hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY", source: fileName, reportDay })) };
   }
 
   const expediaIdx = headerAt("Gross Bookings total");
   if (expediaIdx >= 0) {
     const h = grid[expediaIdx].map(String); const ci = h.indexOf("Campaign"), si = h.indexOf("Spend"), ii = h.indexOf("Impressions"), cli = h.indexOf("Clicks");
     const items = latest(grid.slice(expediaIdx + 1), 0, v => { const [m,d,y] = String(v).split("/"); return m && d && y ? `${y}-${m}` : ""; });
-    return { rows: items.map(r => ({ channel: "Expedia", hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "USD", source: fileName })) };
+    const reportDay = maxReportDay(grid.slice(expediaIdx + 1).map(r => r[0]), "mdy");
+    return { reportDay, rows: items.map(r => ({ channel: "Expedia", hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "USD", source: fileName, reportDay })) };
   }
 
   const googleIdx = headerAt("Kampanya durumu");
@@ -77,8 +108,9 @@ function parseWorkbook(fileName: string, wb: XLSX.WorkBook): { rows: SpendRow[];
     const h = grid[googleIdx].map(String); const ci = h.indexOf("Kampanya"), si = h.indexOf("Maliyet"), ii = h.indexOf("Göstr."), cli = h.indexOf("Tıklamalar");
     const period = String(grid[Math.max(0, googleIdx - 1)]?.[0] ?? "");
     const startsAtOne = /^1\s/.test(period) || /^01[./-]/.test(period);
-    const googleRows = startsAtOne ? grid.slice(googleIdx + 1).filter(r => String(r[0]) === "Etkin").map(r => ({ channel: "Google Ads" as Channel, hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY" as const, source: fileName })) : [];
-    return { rows: googleRows, warning: startsAtOne ? undefined : "Google raporu ayın 1'inden başlamıyor; yanlış pacing yaratmaması için harcama toplamına eklenmedi." };
+    const reportDay = reportDayFrom(period, "dmy");
+    const googleRows = startsAtOne ? grid.slice(googleIdx + 1).filter(r => String(r[0]) === "Etkin").map(r => ({ channel: "Google Ads" as Channel, hotel: hotelFromCampaign(r[ci]), campaign: String(r[ci] ?? "Adsız kampanya"), spend: number(r[si]), impressions: number(r[ii]), clicks: number(r[cli]), currency: "TRY" as const, source: fileName, reportDay })) : [];
+    return { reportDay, rows: googleRows, warning: startsAtOne ? undefined : "Google raporu ayın 1'inden başlamıyor; yanlış pacing yaratmaması için harcama toplamına eklenmedi." };
   }
   return { rows: [], warning: `${fileName}: Rapor formatı tanınmadı.` };
 }
@@ -132,18 +164,19 @@ export default function Home() {
 
   async function onFiles(selected: FileList | null) {
     if (!selected?.length) return;
-    const fresh: SpendRow[] = []; const notes: string[] = []; const names: string[] = [];
+    const fresh: SpendRow[] = []; const notes: string[] = []; const names: string[] = []; const reportDays: number[] = [];
     for (const file of Array.from(selected)) {
       names.push(file.name);
       try {
         const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
-        const parsed = parseWorkbook(file.name, wb); fresh.push(...parsed.rows); if (parsed.budgets?.length) setBudgets(withDefaultHotels(parsed.budgets)); if (parsed.warning) notes.push(parsed.warning);
+        const parsed = parseWorkbook(file.name, wb); fresh.push(...parsed.rows); if (parsed.reportDay) reportDays.push(parsed.reportDay); if (parsed.budgets?.length) setBudgets(withDefaultHotels(parsed.budgets)); if (parsed.warning) notes.push(parsed.warning);
       } catch { notes.push(`${file.name}: Dosya okunamadı.`); }
     }
     if (fresh.length) setRows(prev => {
       const incoming = new Set(fresh.map(r => r.channel));
       return [...prev.filter(r => !incoming.has(r.channel) && !r.source.includes("örnek")), ...fresh];
     });
+    if (reportDays.length) setDay(Math.max(...reportDays));
     setFiles(prev => [...new Set([...prev, ...names])]);
     setWarnings(notes.length ? notes : ["Raporlar başarıyla tanındı ve özetlendi."]);
   }
