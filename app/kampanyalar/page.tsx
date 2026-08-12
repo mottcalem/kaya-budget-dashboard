@@ -34,7 +34,8 @@ export default function CampaignsPage() {
   const [day, setDay] = useState(1);
   const [daysInMonth, setDaysInMonth] = useState(31);
   const [hydrated, setHydrated] = useState(false);
-  const [channelFilter, setChannelFilter] = useState<ChannelFilter>("Tümü");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [hotelChannelFilters, setHotelChannelFilters] = useState<Record<string, ChannelFilter>>({});
   const [budgets, setBudgets] = useState<BudgetRow[]>(defaultBudgets);
   const [expediaBudgets, setExpediaBudgets] = useState<BudgetRow[]>(defaultBudgets);
 
@@ -100,17 +101,18 @@ export default function CampaignsPage() {
     })).sort((a, b) => a.hotel.localeCompare(b.hotel, "tr"));
   }, [rows, day, daysInMonth]);
 
-  const filteredHotels = useMemo(() => hotels.map(({ hotel, campaigns }) => ({
-    hotel,
-    campaigns: channelFilter === "Tümü" ? campaigns : campaigns.filter(campaign => campaign.channel === channelFilter),
-  })).filter(({ campaigns }) => campaigns.length > 0), [hotels, channelFilter]);
+  const filteredHotels = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase("tr-TR");
+    return hotels.map(({ hotel, campaigns }) => ({
+      hotel,
+      campaigns: campaigns.filter(campaign => !query || campaign.campaign.toLocaleLowerCase("tr-TR").includes(query)),
+    })).filter(({ campaigns }) => campaigns.length > 0);
+  }, [hotels, searchQuery]);
 
-  const hotelFinancials = useMemo(() => new Map(hotels.map(({ hotel, campaigns }) => {
+  const hotelFinancials = useMemo(() => new Map(hotels.map(({ hotel }) => {
     const tryBudget = budgets.find(item => item.hotel === hotel)?.budget ?? 0;
     const usdBudget = expediaBudgets.find(item => item.hotel === hotel)?.budget ?? 0;
-    const trySpend = campaigns.filter(item => item.currency === "TRY").reduce((sum, item) => sum + item.spend, 0);
-    const usdSpend = campaigns.filter(item => item.currency === "USD").reduce((sum, item) => sum + item.spend, 0);
-    return [hotel, { tryBudget, usdBudget, trySpend, usdSpend }];
+    return [hotel, { tryBudget, usdBudget }];
   })), [hotels, budgets, expediaBudgets]);
 
   const missingCampaignNames = rows.some(row => !row.campaign);
@@ -141,18 +143,29 @@ export default function CampaignsPage() {
       ) : (
         <>
           {missingCampaignNames && <section className="campaignNotice"><strong>Kampanya adlarını görmek için raporları yeniden yükleyin.</strong><span>Önceden kaydedilmiş harcamalar kampanya adı içermiyor; yeni yüklemelerde ayrıntılar otomatik saklanacaktır.</span></section>}
-          <section className="campaignFilters" aria-label="Kanal filtresi">{channelFilters.map(channel => <button type="button" key={channel} aria-pressed={channelFilter === channel} className={channelFilter === channel ? "active" : ""} onClick={() => setChannelFilter(channel)}>{channel}</button>)}</section>
-          {filteredHotels.length === 0 ? <section className="panel campaignEmpty"><h2>Bu kanalda kampanya yok</h2><p>{channelFilter} için yüklenmiş kampanya verisi bulunamadı.</p></section> : <section className="campaignHotels">{filteredHotels.map(({ hotel, campaigns }) => {
-            const financials = hotelFinancials.get(hotel) ?? { tryBudget: 0, usdBudget: 0, trySpend: 0, usdSpend: 0 };
+          <section className="campaignSearch">
+            <label htmlFor="campaign-search">Kampanya ara</label>
+            <div><span aria-hidden="true">⌕</span><input id="campaign-search" type="search" value={searchQuery} onChange={event => setSearchQuery(event.target.value)} placeholder="Örn. Türkiye, Avrupa, Brand…" /></div>
+            <small>{searchQuery.trim() ? `${filteredHotels.reduce((sum, item) => sum + item.campaigns.length, 0)} eşleşen kampanya` : "Tüm otellerde kampanya adına göre arayın"}</small>
+          </section>
+          {filteredHotels.length === 0 ? <section className="panel campaignEmpty"><h2>Eşleşen kampanya yok</h2><p>Arama kelimesini değiştirerek tekrar deneyin.</p></section> : <section className="campaignHotels">{filteredHotels.map(({ hotel, campaigns: searchedCampaigns }) => {
+            const financials = hotelFinancials.get(hotel) ?? { tryBudget: 0, usdBudget: 0 };
+            const channelFilter = hotelChannelFilters[hotel] ?? "Tümü";
+            const campaigns = channelFilter === "Tümü" ? searchedCampaigns : searchedCampaigns.filter(campaign => campaign.channel === channelFilter);
+            const trySpend = campaigns.filter(item => item.currency === "TRY").reduce((sum, item) => sum + item.spend, 0);
+            const tryProjected = campaigns.filter(item => item.currency === "TRY").reduce((sum, item) => sum + item.projected, 0);
+            const usdSpend = campaigns.filter(item => item.currency === "USD").reduce((sum, item) => sum + item.spend, 0);
+            const usdProjected = campaigns.filter(item => item.currency === "USD").reduce((sum, item) => sum + item.projected, 0);
             return <article className="panel campaignHotel" key={hotel}>
               <div className="campaignHotelHead"><div><span className="tag">OTEL</span><h2>{hotel}</h2></div><b>{campaigns.length} kampanya</b></div>
+              <div className="hotelCampaignFilters" aria-label={`${hotel} kanal filtresi`}>{channelFilters.map(channel => <button type="button" key={channel} aria-pressed={channelFilter === channel} className={channelFilter === channel ? "active" : ""} onClick={() => setHotelChannelFilters(current => ({ ...current, [hotel]: channel }))}>{channel}</button>)}</div>
               <div className="hotelFinanceSummary">
-                <div className="hotelFinanceGroup"><span className="financeCurrency">TRY · MEDYA</span><div><p><span>Aylık bütçe</span><strong>{financials.tryBudget ? fmtTRY.format(financials.tryBudget) : "Bütçe girilmedi"}</strong></p><p className="spent"><span>Toplam harcama</span><strong>{fmtTRY.format(financials.trySpend)}</strong></p></div></div>
-                {(financials.usdBudget > 0 || financials.usdSpend > 0) && <div className="hotelFinanceGroup usd"><span className="financeCurrency">USD · EXPEDIA</span><div><p><span>Aylık bütçe</span><strong>{financials.usdBudget ? fmtUSD.format(financials.usdBudget) : "Bütçe girilmedi"}</strong></p><p className="spent"><span>Toplam harcama</span><strong>{fmtUSD.format(financials.usdSpend)}</strong></p></div></div>}
+                <div className="hotelFinanceGroup"><span className="financeCurrency">TRY · MEDYA · FİLTRELENEN</span><div><p><span>Aylık bütçe</span><strong>{financials.tryBudget ? fmtTRY.format(financials.tryBudget) : "Bütçe girilmedi"}</strong></p><p className="spent"><span>Gerçekleşen toplam</span><strong>{fmtTRY.format(trySpend)}</strong></p><p className="projected"><span>Ay sonu tahmini</span><strong>{fmtTRY.format(tryProjected)}</strong></p></div></div>
+                {(financials.usdBudget > 0 || usdSpend > 0) && <div className="hotelFinanceGroup usd"><span className="financeCurrency">USD · EXPEDIA · FİLTRELENEN</span><div><p><span>Aylık bütçe</span><strong>{financials.usdBudget ? fmtUSD.format(financials.usdBudget) : "Bütçe girilmedi"}</strong></p><p className="spent"><span>Gerçekleşen toplam</span><strong>{fmtUSD.format(usdSpend)}</strong></p><p className="projected"><span>Ay sonu tahmini</span><strong>{fmtUSD.format(usdProjected)}</strong></p></div></div>}
               </div>
-              <div className="campaignTableWrap"><table className="campaignTable"><thead><tr><th>Kampanya</th><th>Kanal</th><th>Para birimi</th><th>Gerçekleşen harcama</th><th>Ay sonu tahmini</th></tr></thead><tbody>{campaigns.map(campaign => (
+              <div className="campaignTableWrap"><table className="campaignTable"><thead><tr><th>Kampanya</th><th>Kanal</th><th>Para birimi</th><th>Gerçekleşen harcama</th><th>Ay sonu tahmini</th></tr></thead><tbody>{campaigns.length ? campaigns.map(campaign => (
                 <tr key={`${campaign.channel}-${campaign.currency}-${campaign.campaign}`}><td><strong>{campaign.campaign}</strong></td><td><span className={`channelPill ${campaign.channel.toLowerCase().replaceAll(" ", "-")}`}>{campaign.channel}</span></td><td>{campaign.currency}</td><td>{fmtMoney(campaign.spend, campaign.currency)}</td><td><strong>{fmtMoney(campaign.projected, campaign.currency)}</strong></td></tr>
-              ))}</tbody></table></div>
+              )) : <tr><td className="campaignNoResult" colSpan={5}>Bu otelde {channelFilter} kampanyası bulunamadı.</td></tr>}</tbody></table></div>
             </article>;
           })}</section>}
         </>
