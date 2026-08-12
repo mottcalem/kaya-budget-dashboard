@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import * as XLSX from "xlsx";
 import { defaultBudgets, withDefaultHotels, type BudgetRow } from "./budgets";
 
@@ -226,7 +225,7 @@ export default function Home() {
     <main>
       <header className="topbar">
         <div className="brand"><span className="mark">K</span><div><strong>Kaya Hotels</strong><small>Media Budget Control</small></div></div>
-        <div className="topActions"><Link className="pageLink" href="/kampanyalar">Kampanyalar</Link><div className="period"><span className="liveDot" /> {periodLabel} · Gün {day}/{daysInMonth}</div></div>
+        <div className="topActions"><a className="pageLink" href="/kampanyalar">Kampanyalar</a><div className="period"><span className="liveDot" /> {periodLabel} · Gün {day}/{daysInMonth}</div></div>
       </header>
 
       <section className="hero">

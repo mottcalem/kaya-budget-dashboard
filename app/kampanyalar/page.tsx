@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { defaultBudgets, withDefaultHotels, type BudgetRow } from "../budgets";
 
@@ -120,7 +119,12 @@ export default function CampaignsPage() {
     <main>
       <header className="topbar">
         <div className="brand"><span className="mark">K</span><div><strong>Kaya Hotels</strong><small>Media Budget Control</small></div></div>
-        <div className="topActions"><Link className="pageLink" href="/">← Bütçe özeti</Link><div className="period"><span className="liveDot" /> Gün {day}/{daysInMonth}</div></div>
+        <div className="topActions">
+          {/* Tam sayfa geçişi, vinext üretim ortamındaki istemci yönlendirme hatasını önler. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a className="pageLink" href="/">← Bütçe özeti</a>
+          <div className="period"><span className="liveDot" /> Gün {day}/{daysInMonth}</div>
+        </div>
       </header>
 
       <section className="campaignHero">
@@ -128,7 +132,12 @@ export default function CampaignsPage() {
       </section>
 
       {!hydrated ? <section className="panel campaignEmpty">Rapor verileri hazırlanıyor…</section> : hotels.length === 0 ? (
-        <section className="panel campaignEmpty"><h2>Henüz kampanya verisi yok</h2><p>Bütçe özeti sayfasından Google, Meta, Yandex veya Expedia raporlarını yükleyin.</p><Link className="primaryLink" href="/">Rapor yüklemeye git</Link></section>
+        <section className="panel campaignEmpty">
+          <h2>Henüz kampanya verisi yok</h2><p>Bütçe özeti sayfasından Google, Meta, Yandex veya Expedia raporlarını yükleyin.</p>
+          {/* Tam sayfa geçişi, vinext üretim ortamındaki istemci yönlendirme hatasını önler. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a className="primaryLink" href="/">Rapor yüklemeye git</a>
+        </section>
       ) : (
         <>
           {missingCampaignNames && <section className="campaignNotice"><strong>Kampanya adlarını görmek için raporları yeniden yükleyin.</strong><span>Önceden kaydedilmiş harcamalar kampanya adı içermiyor; yeni yüklemelerde ayrıntılar otomatik saklanacaktır.</span></section>}
